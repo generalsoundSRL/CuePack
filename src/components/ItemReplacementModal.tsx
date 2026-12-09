@@ -22,6 +22,7 @@ import {
   ItemReplacementInfo
 } from '../types';
 import { getDbBadgeStyle } from '../utils/databaseColors';
+import { resolveKitComponentAccessories } from '../utils';
 import { searchAndSortItems, isTextMatch } from '../utils/searchUtils';
 
 export interface ReplacementItemDraft {
@@ -302,7 +303,7 @@ export const ItemReplacementModal: React.FC<ItemReplacementModalProps> = ({
             quantity: ki.quantity,
             category: invSub?.category || 'Altro'
           };
-          const accs = (ki.accessories || []).map(a => {
+          const accs = resolveKitComponentAccessories(ki, invSub).map(a => {
             const accInv = inventory.find(i => i.id === a.itemId);
             return {
               itemId: a.itemId,

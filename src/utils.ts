@@ -58,3 +58,20 @@ export const formatItalianDate = (dStr?: string | Date | null): string => {
   return trimmed;
 };
 
+
+/**
+ * Accessori effettivi di un componente kit.
+ * Se il kit ha accessori propri salvati per quel componente (modificati nel kit), usa quelli;
+ * altrimenti eredita gli accessori dell'articolo padre moltiplicati per la quantità nel kit
+ * (stessa regola di KitFormModal). Le modifiche nel kit non toccano l'articolo padre.
+ */
+export const resolveKitComponentAccessories = (
+  kitComponent: { quantity: number; accessories?: { itemId: string; quantity: number }[] },
+  inventoryItem?: { accessories?: { itemId: string; quantity: number }[] } | null
+): { itemId: string; quantity: number }[] => {
+  if (kitComponent.accessories !== undefined) return kitComponent.accessories;
+  return (inventoryItem?.accessories || []).map(a => ({
+    itemId: a.itemId,
+    quantity: (a.quantity || 1) * (kitComponent.quantity || 1)
+  }));
+};

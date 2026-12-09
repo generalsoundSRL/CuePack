@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { generateId } from '../utils';
+import { generateId, resolveKitComponentAccessories } from '../utils';
 import { Plus, Minus, Search, Trash2, FileDown, Settings2, Box, Package as PackageIcon, Calendar, MapPin, ClipboardList, StickyNote, Edit2, CheckSquare, Square, Scissors, Clipboard, ClipboardCopy, X, ArrowLeftRight, GripVertical, AlertTriangle, Lightbulb, List, CheckCircle, Undo2, Redo2, Share, Share2, Save, User, FileText, AlignLeft, Blocks, Layers, Factory, Truck, AlertCircle, ChevronLeft, ChevronRight, Database, Link, Eye, ExternalLink, Filter, WifiOff, Info } from 'lucide-react';
 import { InventoryItem, Kit, PackingList, ListSection, ListComponent, Category, ListZone, Reminder, ChecklistCategory, Template, InventoryDatabase, WarehouseState, ItemReplacementInfo, ZoneLockInfo } from '../types';
 import { useNetworkStatus } from '../context/NetworkContext';
@@ -1124,7 +1124,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
           quantity: ki.quantity,
           category: inv?.category || 'Altro'
         };
-        const accs = (ki.accessories || []).map(acc => {
+        const accs = resolveKitComponentAccessories(ki, inv).map(acc => {
           const accItem = inventory.find(i => i.id === acc.itemId);
           return {
             itemId: acc.itemId,
@@ -1675,7 +1675,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
                           const masterItems: { itemId: string; quantity: number }[] = [];
                           (master.items || []).forEach(ki => {
                               masterItems.push({ itemId: ki.itemId, quantity: ki.quantity });
-                              (ki.accessories || []).forEach(acc => {
+                              resolveKitComponentAccessories(ki, inventory.find(i => i.id === ki.itemId)).forEach(acc => {
                                   masterItems.push({ itemId: acc.itemId, quantity: acc.quantity });
                               });
                           });
@@ -1700,7 +1700,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
                                       quantity: ki.quantity, 
                                       category: inv?.category || 'Altro' 
                                   };
-                                  const accs = (ki.accessories || []).map(acc => {
+                                  const accs = resolveKitComponentAccessories(ki, inv).map(acc => {
                                       const accItem = inventory.find(i => i.id === acc.itemId);
                                       return {
                                           itemId: acc.itemId,
@@ -2645,7 +2645,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
           contents: k.items.flatMap(ki => {
               const i = inventory.find(inv => inv.id === ki.itemId);
               const main = { itemId: i?.id, name: i?.name || '?', quantity: ki.quantity, category: i?.category || 'Altro' };
-              const accs = (ki.accessories || []).map(acc => {
+              const accs = resolveKitComponentAccessories(ki, i).map(acc => {
                 const accItem = inventory.find(inv => inv.id === acc.itemId);
                 return {
                   itemId: acc.itemId,
