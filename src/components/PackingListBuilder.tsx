@@ -2608,9 +2608,14 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
                  const k = master as Kit;
                  name = k.name;
                  category = 'Kit';
-                 contents = k.items.map(ki => {
+                 contents = k.items.flatMap(ki => {
                      const invItem = inventory.find(inv => inv.id === ki.itemId);
-                     return { itemId: invItem?.id, name: invItem?.name || '?', quantity: ki.quantity, category: invItem?.category || 'Altro' };
+                     const main = { itemId: invItem?.id, name: invItem?.name || '?', quantity: ki.quantity, category: invItem?.category || 'Altro' };
+                     const accs = resolveKitComponentAccessories(ki, invItem).map(acc => {
+                         const accItem = inventory.find(inv => inv.id === acc.itemId);
+                         return { itemId: acc.itemId, name: accItem?.name || '?', quantity: acc.quantity, category: accItem?.category || 'Altro' };
+                     });
+                     return [main, ...accs];
                  });
              } else {
                  const i = master as InventoryItem;
