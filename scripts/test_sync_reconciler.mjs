@@ -743,6 +743,25 @@ function runTests() {
     console.log("  ✅ TEST 12 SUPERATO: Date calendario e spunte magazzinieri coesistono al 100% senza alcun reset o conflitto!");
   }
 
+  // TEST 13: Master sync removes an extra accessory: local regenerated contents must replace remote
+  {
+    console.log("\n▶ TEST 13: Riallineamento che toglie un accessorio (replacedContentIds)");
+    const mk = (contents) => [{ id: 'z', name: 'Z', sections: [{ id: 's', name: 'S', components: [
+      { uniqueId: 'flybar', name: 'Flybar', quantity: 6, type: 'item', contents },
+      { uniqueId: 'pedana', name: 'Pedana', quantity: 2, type: 'item' }
+    ] }] }];
+    const remote = mk([{ itemId: 'a', name: 'A', quantity: 1, category: 'x' }, { itemId: 'b', name: 'B', quantity: 1, category: 'x' }]);
+    const local = mk([{ itemId: 'a', name: 'A', quantity: 1, category: 'x' }]);
+    local[0].sections[0].components.pop();
+    const merged = reconcileZones(local, remote, { replacedContentIds: new Set(['flybar']), deletedComponentIds: new Set(['pedana']), sourceContext: 'builder' });
+    const comps = merged[0].sections[0].components;
+    if (comps.length !== 1) throw new Error("Test 13 fallito: riga cancellata ricomparsa!");
+    if (comps[0].contents.length !== 1) throw new Error("Test 13 fallito: accessorio rimosso ricomparso!");
+    const legacy = reconcileZones(local, remote, { sourceContext: 'builder' });
+    if (legacy[0].sections[0].components[0].contents.length !== 2) throw new Error("Test 13 fallito: merge standard cambiato");
+    console.log("  ✅ TEST 13 SUPERATO");
+  }
+
   console.log("\n🎉 TUTTI I TEST DI CONCORRENZA MULTI-UTENTE HANNO AVUTO SUCCESSO!\n");
 }
 

@@ -17,6 +17,8 @@ export interface ReconcileOptions {
 
   /** Set of component uniqueIds explicitly modified locally (quantity, name, notes, rental flags) */
   modifiedComponentIds?: Set<string>;
+  /** Component uniqueIds whose contents were fully regenerated locally (kit/item master sync): local contents replace remote */
+  replacedContentIds?: Set<string>;
   /** Set of zone IDs explicitly modified locally (dates, setupCompany, notes, location, personnel) */
   modifiedZoneIds?: Set<string>;
 
@@ -217,6 +219,7 @@ export function reconcileZones(
     deletedSectionIds = new Set(),
     deletedComponentIds = new Set(),
     modifiedComponentIds = new Set(),
+    replacedContentIds = new Set(),
     modifiedZoneIds = new Set(),
     warehouseDeltas = new Map(),
     contentWarehouseDeltas = new Map(),
@@ -415,7 +418,10 @@ export function reconcileZones(
 
         // Sub-contents & accessories
         const childDeltaMap = contentWarehouseDeltas.get(compId);
-        const mergedContents = reconcileContents(lc.contents, rc.contents, childDeltaMap, sourceContext);
+        // Contents regenerated from the master (kit/item sync) replace remote contents, so removed accessories stay removed
+        const mergedContents = replacedContentIds.has(compId)
+          ? lc.contents
+          : reconcileContents(lc.contents, rc.contents, childDeltaMap, sourceContext);
 
         // Template contents
         const mergedTemplateContents = (lc.templateContents || rc.templateContents)

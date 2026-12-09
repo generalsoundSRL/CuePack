@@ -352,6 +352,10 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
   const deletedComponentIdsRef = useRef<Set<string>>(new Set());
   const modifiedComponentIdsRef = useRef<Set<string>>(new Set());
   const modifiedZoneIdsRef = useRef<Set<string>>(new Set());
+  // Components whose contents were regenerated from the master kit/item (local contents must replace remote)
+  const syncedContentIdsRef = useRef<Set<string>>(new Set());
+  // Last master signature applied per component: the master sync runs at most once per master version (prevents endless sync loops)
+  const masterSyncAttemptsRef = useRef<Map<string, string>>(new Map());
 
   // Keep fresh reference of raw active list from Firestore subscription
   useEffect(() => {
@@ -375,6 +379,8 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
     deletedComponentIdsRef.current.clear();
     modifiedComponentIdsRef.current.clear();
     modifiedZoneIdsRef.current.clear();
+    syncedContentIdsRef.current.clear();
+    masterSyncAttemptsRef.current.clear();
     setHistoryPast([]);
     setHistoryFuture([]);
   }, [activeListId]);
@@ -392,6 +398,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
           createdSectionIds: createdSectionIdsRef.current,
           createdComponentIds: createdComponentIdsRef.current,
           modifiedComponentIds: modifiedComponentIdsRef.current,
+            replacedContentIds: syncedContentIdsRef.current,
           modifiedZoneIds: modifiedZoneIdsRef.current,
           sourceContext: 'builder'
         });
@@ -1687,7 +1694,10 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
 
                           const contentsChanged = JSON.stringify(masterItems) !== JSON.stringify(currentItems);
 
-                          if (nameChanged || contentsChanged) {
+                          const kitSyncSignature = `${master.name}|${JSON.stringify(masterItems)}`;
+                          if ((nameChanged || contentsChanged) && masterSyncAttemptsRef.current.get(comp.uniqueId) !== kitSyncSignature) {
+                              masterSyncAttemptsRef.current.set(comp.uniqueId, kitSyncSignature);
+                              syncedContentIdsRef.current.add(comp.uniqueId);
                               hasChanges = true;
                               console.log(`[Sync] Updating Kit: ${comp.name} -> ${master.name} (Contents Changed: ${contentsChanged})`);
                               
@@ -1732,7 +1742,10 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
 
                           const contentsChanged = JSON.stringify(masterAcc) !== JSON.stringify(currentAcc);
 
-                          if (nameChanged || contentsChanged) {
+                          const itemSyncSignature = `${master.name}|${JSON.stringify(masterAcc)}`;
+                          if ((nameChanged || contentsChanged) && masterSyncAttemptsRef.current.get(comp.uniqueId) !== itemSyncSignature) {
+                              masterSyncAttemptsRef.current.set(comp.uniqueId, itemSyncSignature);
+                              syncedContentIdsRef.current.add(comp.uniqueId);
                               hasChanges = true;
                               console.log(`[Sync] Updating Item: ${comp.name} -> ${master.name} (Accessories Changed: ${contentsChanged})`);
 
@@ -1791,6 +1804,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
             createdSectionIds: createdSectionIdsRef.current,
             createdComponentIds: createdComponentIdsRef.current,
             modifiedComponentIds: modifiedComponentIdsRef.current,
+            replacedContentIds: syncedContentIdsRef.current,
             modifiedZoneIds: modifiedZoneIdsRef.current,
             sourceContext: 'builder'
           })
@@ -1805,6 +1819,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
             createdSectionIds: createdSectionIdsRef.current,
             createdComponentIds: createdComponentIdsRef.current,
             modifiedComponentIds: modifiedComponentIdsRef.current,
+            replacedContentIds: syncedContentIdsRef.current,
             modifiedZoneIds: modifiedZoneIdsRef.current,
             sourceContext: 'builder'
           })
@@ -1835,6 +1850,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
       deletedComponentIdsRef.current.clear();
       modifiedComponentIdsRef.current.clear();
       modifiedZoneIdsRef.current.clear();
+      syncedContentIdsRef.current.clear();
     } catch (e) {
       console.error("Error in batched list update:", e);
       if (task.updates.snapshot !== undefined) {
@@ -1872,6 +1888,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
             createdSectionIds: createdSectionIdsRef.current,
             createdComponentIds: createdComponentIdsRef.current,
             modifiedComponentIds: modifiedComponentIdsRef.current,
+            replacedContentIds: syncedContentIdsRef.current,
             modifiedZoneIds: modifiedZoneIdsRef.current,
             sourceContext: 'builder'
           })
