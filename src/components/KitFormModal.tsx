@@ -31,7 +31,7 @@ import { searchAndSortItems } from '../utils/searchUtils';
 interface KitFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (kit: Kit) => void;
+  onSave: (kit: Kit) => void | Promise<void>;
   initialData?: Kit | null;
   inventory: InventoryItem[];
   title: string;
@@ -79,6 +79,8 @@ export const KitFormModal: React.FC<KitFormModalProps> = ({
 
   // Local overrides for items edited or created within this session
   const [localItemOverrides, setLocalItemOverrides] = useState<Record<string, InventoryItem>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Memoized maps for instant O(1) item and database lookups
   const inventoryMap = useMemo(() => {
@@ -134,10 +136,12 @@ export const KitFormModal: React.FC<KitFormModalProps> = ({
     setDropTarget(null);
     setReplacingIndex(null);
     setLocalItemOverrides({});
+    setIsSaving(false);
+    setSaveError(null);
   }, [initialData, isOpen]);
 
-  const handleSave = () => {
-    if (!formData.name?.trim()) return;
+  const handleSave = async () => {
+    if (!formData.name?.trim() || isSaving) return;
     const cleanItems = (formData.items && Array.isArray(formData.items)) ? formData.items : [];
     const newKit: Kit = {
       ...formData as Kit,
@@ -147,7 +151,16 @@ export const KitFormModal: React.FC<KitFormModalProps> = ({
       items: cleanItems,
       reminders: formData.reminders || []
     };
-    onSave(newKit);
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await onSave(newKit);
+    } catch (err: any) {
+      console.error('Errore salvataggio kit:', err);
+      setSaveError(`Salvataggio non riuscito: ${err?.message || 'errore di rete o del server'}. Riprova.`);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const addReminder = () => {
@@ -932,6 +945,9 @@ export const KitFormModal: React.FC<KitFormModalProps> = ({
 
         {/* MODAL FOOTER ACTIONS */}
         <div className="flex items-center justify-end gap-3 pt-2.5 border-t border-slate-800">
+          {saveError && (
+            <span className="mr-auto text-xs font-medium text-rose-400">{saveError}</span>
+          )}
           <button 
             type="button"
             onClick={onClose} 
@@ -942,10 +958,10 @@ export const KitFormModal: React.FC<KitFormModalProps> = ({
           <button 
             type="button"
             onClick={handleSave} 
-            disabled={!formData.name?.trim()}
+            disabled={!formData.name?.trim() || isSaving}
             className="px-6 py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:hover:bg-purple-600 text-white rounded-xl font-bold text-xs shadow-lg shadow-purple-900/30 transition-all active:scale-95"
           >
-            Salva Kit
+            {isSaving ? 'Salvataggio...' : 'Salva Kit'}
           </button>
         </div>
       </div>
