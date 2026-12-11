@@ -2790,6 +2790,10 @@ export const PrepMaterialView: React.FC<PrepMaterialViewProps> = ({
                                             <span className="font-bold text-lg">{highlightStats.loose}</span>
                                             <span className="opacity-70 text-xs uppercase">Sfusi</span>
                                         </div>
+                                        <div className="flex flex-col items-center leading-none border-l border-blue-400 pl-3" title="Quantità Totale (Kit + Accessori + Sfusi)">
+                                            <span className="font-bold text-lg">{highlightStats.kit + highlightStats.accessories + highlightStats.loose}</span>
+                                            <span className="opacity-70 text-xs uppercase">Totale</span>
+                                        </div>
                                     </div>
                                 )}
                             </div>
@@ -4412,6 +4416,10 @@ export const PrepMaterialView: React.FC<PrepMaterialViewProps> = ({
                                         <div className="flex flex-col items-center leading-none" title="Quantità Sfusi">
                                             <span className="font-bold text-lg">{highlightStats.loose}</span>
                                             <span className="opacity-70 text-xs uppercase">Sfusi</span>
+                                        </div>
+                                        <div className="flex flex-col items-center leading-none border-l border-blue-400 pl-3" title="Quantità Totale (Kit + Accessori + Sfusi)">
+                                            <span className="font-bold text-lg">{highlightStats.kit + highlightStats.accessories + highlightStats.loose}</span>
+                                            <span className="opacity-70 text-xs uppercase">Totale</span>
                                         </div>
                                     </div>
                                 )}
