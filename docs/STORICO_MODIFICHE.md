@@ -8,4 +8,4 @@
   - Spunte e stato di magazzino: logica invariata.
   - Test di regressione: **Test 14** in `scripts/test_sync_reconciler.mjs`.
   - Limite noto: un tablet offline che riscrive al ritorno della connessione può ancora sovrascrivere, perché l'evento è salvato come documento unico (vedi la scelta del nuovo database).
-- Backup del codice prima della modifica: tag git `backup/pre-2026-12-11`.
+- Backup del codice prima della modifica: branch git `backup/pre-2026-12-11`.
