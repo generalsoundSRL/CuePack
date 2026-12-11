@@ -27,6 +27,13 @@ export interface ReconcileOptions {
   /** Warehouse state delta tracking for contents: parentUniqueId -> childIndex -> partial updates */
   contentWarehouseDeltas?: Map<string, Map<number, Partial<WarehouseState>>>;
 
+  /**
+   * IDs (zones, sections, components) this session has already seen on the server.
+   * An element that exists only locally but was previously seen on the server has been
+   * deleted by another user/session: it is dropped instead of being written back (prevents deleted rows from reappearing).
+   */
+  knownRemoteIds?: Set<string>;
+
   /** Operational context: 'builder' (office / list builder) or 'warehouse' (preparation / prep material) */
   sourceContext?: 'builder' | 'warehouse';
 }
@@ -221,6 +228,10 @@ export function reconcileZones(
     modifiedComponentIds = new Set(),
     replacedContentIds = new Set(),
     modifiedZoneIds = new Set(),
+    knownRemoteIds = new Set(),
+    createdZoneIds = new Set(),
+    createdSectionIds = new Set(),
+    createdComponentIds = new Set(),
     warehouseDeltas = new Map(),
     contentWarehouseDeltas = new Map(),
     sourceContext = 'builder'
@@ -266,6 +277,8 @@ export function reconcileZones(
 
     // If only in local (e.g. newly created zone by this user, not yet confirmed by remote)
     if (localZone && !remoteZone) {
+      // Previously seen on the server and now missing there: deleted remotely, do not resurrect
+      if (localZone.id && knownRemoteIds.has(localZone.id) && !createdZoneIds.has(localZone.id)) return null;
       return localZone;
     }
 
@@ -330,7 +343,11 @@ export function reconcileZones(
       const localSec = localSecMap.get(sKey);
       const remoteSec = remoteSecMap.get(sKey);
 
-      if (localSec && !remoteSec) return localSec;
+      if (localSec && !remoteSec) {
+        // Previously seen on the server and now missing there: deleted remotely, do not resurrect
+        if (localSec.id && knownRemoteIds.has(localSec.id) && !createdSectionIds.has(localSec.id)) return null;
+        return localSec;
+      }
       if (!localSec && remoteSec) return remoteSec;
 
       const ls = localSec!;
@@ -369,6 +386,8 @@ export function reconcileZones(
         const remoteComp = remoteCompMap.get(compId);
 
         if (localComp && !remoteComp) {
+          // Previously seen on the server and now missing there: deleted remotely, do not resurrect
+          if (knownRemoteIds.has(compId) && !createdComponentIds.has(compId)) return null;
           const delta = warehouseDeltas.get(compId);
           if (delta) {
             return {
@@ -470,7 +489,7 @@ export function reconcileZones(
             replacementInfo: rc.replacementInfo || lc.replacementInfo
           };
         }
-      });
+      }).filter((c): c is ListComponent => c !== null);
 
       return {
         ...rs,
@@ -478,7 +497,7 @@ export function reconcileZones(
         name: localSecMap.has(sKey) && ls.name ? ls.name : rs.name,
         components: mergedComponents
       };
-    });
+    }).filter((sec): sec is ListSection => sec !== null);
 
     return {
       ...rz,
@@ -486,6 +505,34 @@ export function reconcileZones(
       ...mergedZoneMeta,
       sections: mergedSections
     };
+  }).filter((z): z is ListZone => z !== null);
+}
+
+/** Adds every zone, section and component ID found in `zones` to `target` (IDs seen on the server). */
+export function rememberRemoteIds(target: Set<string>, zones?: ListZone[] | null): void {
+  (zones || []).forEach(z => {
+    if (z.id) target.add(z.id);
+    (z.sections || []).forEach(s => {
+      if (s.id) target.add(s.id);
+      (s.components || []).forEach(c => {
+        if (c.uniqueId) target.add(c.uniqueId);
+      });
+    });
+  });
+}
+
+/**
+ * IDs present in `nextZones` but not in `prevZones` were (re)added locally (new rows, undo, restore after replacement):
+ * remove them from `target` so the reconciler keeps them until the server confirms them.
+ */
+export function forgetLocallyAddedIds(target: Set<string>, prevZones?: ListZone[] | null, nextZones?: ListZone[] | null): void {
+  if (target.size === 0 || !nextZones) return;
+  const prev = new Set<string>();
+  rememberRemoteIds(prev, prevZones);
+  const next = new Set<string>();
+  rememberRemoteIds(next, nextZones);
+  next.forEach(id => {
+    if (!prev.has(id)) target.delete(id);
   });
 }
 

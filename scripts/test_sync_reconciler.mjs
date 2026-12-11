@@ -1,4 +1,4 @@
-import { reconcileZones, createDefaultWarehouseState, compactZonesForStorage } from '../src/services/syncReconciler.ts';
+import { reconcileZones, createDefaultWarehouseState, compactZonesForStorage, rememberRemoteIds, forgetLocallyAddedIds } from '../src/services/syncReconciler.ts';
 import { applyZoneSchedules, buildZoneSchedulePayload, mergeZoneScheduleLocal } from '../src/services/zoneSchedule.ts';
 
 // Test harness for Sync Reconciler
@@ -760,6 +760,42 @@ function runTests() {
     const legacy = reconcileZones(local, remote, { sourceContext: 'builder' });
     if (legacy[0].sections[0].components[0].contents.length !== 2) throw new Error("Test 13 fallito: merge standard cambiato");
     console.log("  ✅ TEST 13 SUPERATO");
+  }
+
+  // TEST 14: Row deleted elsewhere must not come back from a tablet with stale local state
+  {
+    console.log("\n▶ TEST 14: Riga cancellata da altro utente non ricompare (knownRemoteIds)");
+    const ws = (loaded) => ({ inDistinta: false, loaded, returned: false, isBroken: false, warehouseNote: '' });
+    const mk = (comps) => [{ id: 'z1', name: 'Zona', sections: [{ id: 's1', name: 'REGIA', components: comps }] }];
+    const ped = { uniqueId: 'ped', name: 'Pedana Mammut 2x1m', quantity: 4, type: 'item', warehouseState: ws(false) };
+    const cab = { uniqueId: 'cab', name: 'Cavo', quantity: 1, type: 'item', warehouseState: ws(true) };
+    const known = new Set();
+    rememberRemoteIds(known, mk([ped, cab]));           // tablet saw the pedana on the server
+    const server = mk([{ ...cab, warehouseState: ws(false) }]); // office deleted the pedana and published
+    rememberRemoteIds(known, server);
+    const merged = reconcileZones(mk([ped, cab]), server, { knownRemoteIds: known, sourceContext: 'warehouse' });
+    const comps = merged[0].sections[0].components;
+    if (comps.some(c => c.uniqueId === 'ped')) throw new Error("Test 14 fallito: pedana cancellata ricomparsa!");
+    if (!comps[0].warehouseState.loaded) throw new Error("Test 14 fallito: spunta del magazziniere persa!");
+    // Locally added row not yet on server must be kept
+    const rep = { uniqueId: 'rep-1', name: 'Sostituto', quantity: 1, type: 'item' };
+    const kept = reconcileZones(mk([cab, rep]), server, { knownRemoteIds: known, sourceContext: 'warehouse' });
+    if (!kept[0].sections[0].components.some(c => c.uniqueId === 'rep-1')) throw new Error("Test 14 fallito: riga nuova locale persa!");
+    // Locally re-added known row (undo / restore) must be kept
+    forgetLocallyAddedIds(known, mk([cab]), mk([cab, ped]));
+    const restored = reconcileZones(mk([cab, ped]), server, { knownRemoteIds: known, sourceContext: 'builder' });
+    if (!restored[0].sections[0].components.some(c => c.uniqueId === 'ped')) throw new Error("Test 14 fallito: riga ripristinata persa!");
+    // Section and zone deleted elsewhere
+    const known2 = new Set();
+    const full = [...mk([cab]), { id: 'z2', name: 'Zona 2', sections: [] }];
+    full[0].sections.push({ id: 's2', name: 'LUCI', components: [] });
+    rememberRemoteIds(known2, full);
+    const merged2 = reconcileZones(full, mk([cab]), { knownRemoteIds: known2, sourceContext: 'warehouse' });
+    if (merged2.length !== 1 || merged2[0].sections.length !== 1) throw new Error("Test 14 fallito: zona/reparto cancellati ricomparsi!");
+    // Without knownRemoteIds the legacy behaviour is unchanged
+    const legacy = reconcileZones(mk([ped, cab]), server, { sourceContext: 'warehouse' });
+    if (legacy[0].sections[0].components.length !== 2) throw new Error("Test 14 fallito: merge standard cambiato");
+    console.log("  ✅ TEST 14 SUPERATO");
   }
 
   console.log("\n🎉 TUTTI I TEST DI CONCORRENZA MULTI-UTENTE HANNO AVUTO SUCCESSO!\n");

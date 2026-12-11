@@ -20,7 +20,7 @@ import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { reconcileZones, compactZonesForStorage, compactDeletedItemsForStorage } from '../services/syncReconciler';
+import { reconcileZones, compactZonesForStorage, compactDeletedItemsForStorage, rememberRemoteIds, forgetLocallyAddedIds } from '../services/syncReconciler';
 import { persistZoneEdit } from '../services/zoneScheduleService';
 import { auth, addOrUpdateItem, deleteItem, updateItemFields, COLL_LISTS, COLL_INVENTORY, DEFAULT_DATABASE_ID, getInventoryCollection } from '../firebase';
 import { exportPDF, exportTotalsPDF, exportCSV, exportSectionPDF, exportSelectivePDF, exportZonePDF } from '../utils/export';
@@ -356,10 +356,26 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
   const syncedContentIdsRef = useRef<Set<string>>(new Set());
   // Last master signature applied per component: the master sync runs at most once per master version (prevents endless sync loops)
   const masterSyncAttemptsRef = useRef<Map<string, string>>(new Map());
+  // IDs (zones/sections/components) already seen on the server for the active list:
+  // rows that disappear from the server were deleted elsewhere and must not be written back
+  const knownRemoteIdsRef = useRef<{ listId: string | null; ids: Set<string> }>({ listId: null, ids: new Set() });
+  const getKnownRemoteIds = (listId: string | null | undefined): Set<string> => {
+    if (knownRemoteIdsRef.current.listId !== (listId || null)) {
+      knownRemoteIdsRef.current = { listId: listId || null, ids: new Set() };
+    }
+    return knownRemoteIdsRef.current.ids;
+  };
 
   // Keep fresh reference of raw active list from Firestore subscription
   useEffect(() => {
     rawActiveListRef.current = rawActiveList || null;
+    // Remember only IDs really stored on the server (not the default zone/sections generated on the fly for empty lists)
+    const serverList = rawActiveList ? lists.find(l => l.id === rawActiveList.id) : undefined;
+    if (serverList) {
+      const known = getKnownRemoteIds(serverList.id);
+      rememberRemoteIds(known, serverList.zones);
+      rememberRemoteIds(known, serverList.draftZones);
+    }
   }, [rawActiveList]);
 
   // History Stack for Undo/Redo (max 15 entries)
@@ -399,6 +415,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
           createdComponentIds: createdComponentIdsRef.current,
           modifiedComponentIds: modifiedComponentIdsRef.current,
             replacedContentIds: syncedContentIdsRef.current,
+            knownRemoteIds: knownRemoteIdsRef.current.ids,
           modifiedZoneIds: modifiedZoneIdsRef.current,
           sourceContext: 'builder'
         });
@@ -1805,6 +1822,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
             createdComponentIds: createdComponentIdsRef.current,
             modifiedComponentIds: modifiedComponentIdsRef.current,
             replacedContentIds: syncedContentIdsRef.current,
+            knownRemoteIds: (knownRemoteIdsRef.current.listId === task.listId ? knownRemoteIdsRef.current.ids : undefined),
             modifiedZoneIds: modifiedZoneIdsRef.current,
             sourceContext: 'builder'
           })
@@ -1820,6 +1838,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
             createdComponentIds: createdComponentIdsRef.current,
             modifiedComponentIds: modifiedComponentIdsRef.current,
             replacedContentIds: syncedContentIdsRef.current,
+            knownRemoteIds: (knownRemoteIdsRef.current.listId === task.listId ? knownRemoteIdsRef.current.ids : undefined),
             modifiedZoneIds: modifiedZoneIdsRef.current,
             sourceContext: 'builder'
           })
@@ -1879,6 +1898,9 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
       const isVersionPublish = updates.snapshot !== undefined;
       const isPublished = isListPublishedToWarehouse(baseList) && updates.isCompleted !== false;
 
+      // Rows (re)added locally (new rows, undo/redo) must be kept until the server confirms them
+      if (updates.zones) forgetLocallyAddedIds(getKnownRemoteIds(baseList.id), baseList.zones, updates.zones);
+
       const mergedZones = (updates.zones && !isVersionPublish)
         ? reconcileZones(updates.zones, rawActiveListRef.current?.zones || rawActiveList?.zones || [], {
             deletedZoneIds: deletedZoneIdsRef.current,
@@ -1889,6 +1911,7 @@ export const PackingListBuilder: React.FC<PackingListBuilderProps> = ({
             createdComponentIds: createdComponentIdsRef.current,
             modifiedComponentIds: modifiedComponentIdsRef.current,
             replacedContentIds: syncedContentIdsRef.current,
+            knownRemoteIds: knownRemoteIdsRef.current.ids,
             modifiedZoneIds: modifiedZoneIdsRef.current,
             sourceContext: 'builder'
           })

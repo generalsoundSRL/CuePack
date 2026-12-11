@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, MapPin, CornerDownRight, Calendar, ArrowLeft, Truck, CheckSquare, Square, Check, MessageSquare, AlertTriangle, ChevronRight, ChevronDown, AlertOctagon, X, Save, AlertCircle, LayoutList, Layers, Archive, RefreshCcw, Copy, Rocket, Trash2, Share, Share2, FileText, ClipboardList, ClipboardCheck, FileDown, Database, Filter, WifiOff, Eye, ArrowLeftRight, History, RotateCcw, Info, Edit2, Minus, Calculator } from 'lucide-react';
 import { PackingList, ListComponent, WarehouseState, ListZone, ListSection, InventoryItem, InventoryDatabase, Kit, ItemReplacementInfo } from '../types';
-import { reconcileZones, compactZonesForStorage } from '../services/syncReconciler';
+import { reconcileZones, compactZonesForStorage, rememberRemoteIds, forgetLocallyAddedIds } from '../services/syncReconciler';
 import { applyZoneSchedules } from '../services/zoneSchedule';
 import { persistZoneEdit } from '../services/zoneScheduleService';
 import { addOrUpdateItem, deleteItem, updateItemFields, COLL_LISTS, db, DEFAULT_DATABASE_ID } from '../firebase';
@@ -173,8 +173,19 @@ export const PrepMaterialView: React.FC<PrepMaterialViewProps> = ({
   const warehouseDeltasRef = useRef<Map<string, Partial<WarehouseState>>>(new Map());
   const contentWarehouseDeltasRef = useRef<Map<string, Map<number, Partial<WarehouseState>>>>(new Map());
 
+  // IDs (zones/sections/components) already seen on the server for the active list:
+  // rows that disappear from the server were deleted elsewhere and must not be written back
+  const knownRemoteIdsRef = useRef<{ listId: string | null; ids: Set<string> }>({ listId: null, ids: new Set() });
+  const getKnownRemoteIds = (listId: string | null | undefined): Set<string> => {
+    if (knownRemoteIdsRef.current.listId !== (listId || null)) {
+      knownRemoteIdsRef.current = { listId: listId || null, ids: new Set() };
+    }
+    return knownRemoteIdsRef.current.ids;
+  };
+
   useEffect(() => {
     rawActiveListRef.current = rawActiveList || null;
+    if (rawActiveList) rememberRemoteIds(getKnownRemoteIds(rawActiveList.id), rawActiveList.zones);
   }, [rawActiveList]);
 
   // Close floating warning tooltip on scroll or resize
@@ -220,15 +231,19 @@ export const PrepMaterialView: React.FC<PrepMaterialViewProps> = ({
       setLocalList(initial);
       localListRef.current = initial;
     }
+    if (initial) rememberRemoteIds(getKnownRemoteIds(activeListId), initial.zones);
 
     // Direct Firestore real-time listener for active list document
     const unsubDoc = onSnapshot(doc(db, COLL_LISTS, activeListId), (snapshot) => {
       if (!snapshot.exists()) return;
       const incomingData = applyZoneSchedules({ id: snapshot.id, ...snapshot.data() } as PackingList);
+      const knownRemoteIds = getKnownRemoteIds(activeListId);
+      rememberRemoteIds(knownRemoteIds, incomingData.zones);
 
       // Reconcile incoming server data with local state using the Reconciler
       if (localListRef.current) {
         const mergedZones = reconcileZones(localListRef.current.zones || [], incomingData.zones || [], {
+          knownRemoteIds,
           warehouseDeltas: warehouseDeltasRef.current,
           contentWarehouseDeltas: contentWarehouseDeltasRef.current,
           sourceContext: 'warehouse'
@@ -894,6 +909,7 @@ export const PrepMaterialView: React.FC<PrepMaterialViewProps> = ({
     try {
       const currentRemoteZones = rawActiveListRef.current?.zones || [];
       const reconciled = reconcileZones(task.zones, currentRemoteZones, {
+        knownRemoteIds: getKnownRemoteIds(task.listId),
         warehouseDeltas: warehouseDeltasRef.current,
         contentWarehouseDeltas: contentWarehouseDeltasRef.current,
         sourceContext: 'warehouse'
@@ -920,6 +936,9 @@ export const PrepMaterialView: React.FC<PrepMaterialViewProps> = ({
     if (!activeListId) return;
     const current = localListRef.current || activeList;
     if (!current) return;
+
+    // Rows (re)added locally (e.g. restore after replacement) must be kept until the server confirms them
+    forgetLocallyAddedIds(getKnownRemoteIds(activeListId), current.zones, newZones);
 
     // 1. Immediate 0ms local optimistic UI update
     const updatedList = { ...current, zones: newZones };
